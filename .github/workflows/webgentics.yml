@@ -156,6 +156,19 @@ jobs:
           hugo deploy --help >/dev/null 2>&1 \
             || { echo "::error::installed Hugo has no deploy support"; exit 1; }
 
+      # Hugo compiles the theme's SCSS with Dart Sass and does not carry it. The
+      # version is pinned because the theme uses @import, which Dart Sass 3.0.0
+      # removes.
+      - name: Install Dart Sass
+        env:
+          DART_SASS_VERSION: 2.3.0
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/sass/dart-sass/releases/download/${DART_SASS_VERSION}/dart-sass-${DART_SASS_VERSION}-linux-x64.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/dart-sass" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/dart-sass/sass" --version
+
       # baseURL is a property of the environment, not of the slice, so this
       # runs once here rather than waiting on the segment-scoped config later
       # steps resolve. The job's own `environment:` block above reads this
