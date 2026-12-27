@@ -2,12 +2,16 @@ name: Webgentics
 run-name: "Webgentics-Operation: ${{ inputs.operation_id }}"
 
 # The workflow webgentics dispatches: one run per operation, its id echoed
-# into the run name above. Any operation_kind but connector.deploy fails the
-# run; a connector.deploy deploys the content repository at sha_ref to the
-# environment the request names, production unless a dispatch says otherwise -
-# which decides the baseURL, the bucket and everything else Hugo resolves per
-# environment. website_id is declared for the dispatch contract and read by
-# nothing here.
+# into the run name above. It handles two kinds, and any other fails the run:
+#
+#   connector.deploy   builds the content repository at sha_ref and publishes it
+#   connector.check    builds it the same way and publishes nothing: green means
+#                      the site builds at that commit
+#
+# Both build for the environment the request names, production unless a dispatch
+# says otherwise - which decides the baseURL, the bucket and everything else
+# Hugo resolves per environment. website_id is declared for the dispatch
+# contract and read by nothing here.
 #
 # Segments are defined in the content repository, in Hugo's own
 # config/_default/segments.yaml. Hugo is the single reader: this workflow
@@ -51,6 +55,7 @@ on:
         type: choice
         options:
           - connector.deploy
+          - connector.check
         required: true
       sha_ref:
         description: Branch, tag or commit SHA of the Hugo project repository
@@ -86,25 +91,16 @@ jobs:
     env:
       NODE_ENV: ${{ inputs.environment }}
       HUGO_ENVIRONMENT: ${{ inputs.environment }}
-      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-      AWS_ENDPOINT_URL: ${{ secrets.AWS_ENDPOINT_URL }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-      AWS_DEFAULT_REGION: ${{ secrets.AWS_DEFAULT_REGION }}
-      # Ceph RGW rejects the SDK's flexible-checksum uploads (trailing CRC,
-      # aws-chunked) with SignatureDoesNotMatch - seen on the gzipped section
-      # sitemaps. WHEN_REQUIRED restores plain signed puts.
-      AWS_REQUEST_CHECKSUM_CALCULATION: WHEN_REQUIRED
-      AWS_RESPONSE_CHECKSUM_VALIDATION: WHEN_REQUIRED
 
     steps:
       # An unhandled kind must be a red run, never a silent green.
-      - name: Refuse any operation kind but connector.deploy
-        if: inputs.operation_kind != 'connector.deploy'
+      - name: Refuse an operation kind this workflow does not handle
+        if: inputs.operation_kind != 'connector.deploy' && inputs.operation_kind != 'connector.check'
         env:
           KIND: ${{ inputs.operation_kind }}
         run: |
           set -euo pipefail
-          echo "::error::unhandled operation kind \"$KIND\": this workflow handles connector.deploy only"
+          echo "::error::unhandled operation kind \"$KIND\": this workflow handles connector.deploy and connector.check"
           exit 1
 
       # `sha_ref` takes a branch, a tag or a SHA in one field - actions/checkout
@@ -122,7 +118,7 @@ jobs:
         run: |
           set -euo pipefail
           {
-            echo "# Deploy &middot; \`${{ inputs.segments || 'every segment' }}\` &rarr; ${{ inputs.environment }}"
+            echo "# \`${{ inputs.operation_kind }}\` &middot; \`${{ inputs.segments || 'every segment' }}\` &rarr; ${{ inputs.environment }}"
             echo
             echo "| Request | |"
             echo "| :--- | :--- |"
@@ -400,7 +396,21 @@ jobs:
       # the bucket looks to Hugo like a deletion. --maxDeletes 0 is what stops
       # it acting on that; the content repo's config/_default/deployment.yaml
       # sets the same value, and the flag makes it independent of the config.
+      #
+      # The storage credentials are this step's alone: the steps before it run
+      # the site's own code, and a check never holds them.
       - name: Deploy
+        if: inputs.operation_kind == 'connector.deploy'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_ENDPOINT_URL: ${{ secrets.AWS_ENDPOINT_URL }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.AWS_DEFAULT_REGION }}
+          # Ceph RGW rejects the SDK's flexible-checksum uploads (trailing CRC,
+          # aws-chunked) with SignatureDoesNotMatch - seen on the gzipped section
+          # sitemaps. WHEN_REQUIRED restores plain signed puts.
+          AWS_REQUEST_CHECKSUM_CALCULATION: WHEN_REQUIRED
+          AWS_RESPONSE_CHECKSUM_VALIDATION: WHEN_REQUIRED
         run: |
           set -euo pipefail
           TARGET=$(node -e '
