@@ -140,20 +140,22 @@ jobs:
 
       - run: npm install --no-audit --no-fund
 
-      # `hugo deploy` ships only in the withdeploy builds; the common setup
-      # actions install plain extended, and the deploy then fails after the
-      # whole build has run. Assert it up front instead.
-      - name: Install Hugo (extended, withdeploy)
+      # `hugo deploy` works only in the withdeploy builds; the common setup
+      # actions install another one, and the deploy then fails after the whole
+      # build has run. Assert it up front instead. The version is pinned: a new
+      # Hugo release can remove what the site's configuration or theme uses, or
+      # rename the package.
+      - name: Install Hugo (withdeploy)
+        env:
+          HUGO_VERSION: 0.173.1
         run: |
           set -euo pipefail
-          VERSION=$(curl -fsSL https://api.github.com/repos/gohugoio/hugo/releases/latest \
-            | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>process.stdout.write(JSON.parse(d).tag_name.replace(/^v/,"")))')
-          DEB="hugo_extended_withdeploy_${VERSION}_linux-amd64.deb"
+          DEB="hugo_withdeploy_${HUGO_VERSION}_linux-amd64.deb"
           curl -fsSL -o "$RUNNER_TEMP/$DEB" \
-            "https://github.com/gohugoio/hugo/releases/download/v${VERSION}/${DEB}"
+            "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/${DEB}"
           sudo dpkg -i "$RUNNER_TEMP/$DEB"
           hugo version
-          hugo deploy --help >/dev/null 2>&1 \
+          [[ "$(hugo version)" == *withdeploy* ]] \
             || { echo "::error::installed Hugo has no deploy support"; exit 1; }
 
       # Hugo compiles the theme's SCSS with Dart Sass and does not carry it. The
