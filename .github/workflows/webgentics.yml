@@ -82,6 +82,9 @@ jobs:
     # RUNS_ON at repository or environment level to move builds onto a bigger
     # or self-hosted runner. Unset, it stays on ubuntu-latest.
     runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
+    # webgentics gives a run two hours and then fails its operation, so a run
+    # that is stuck ends before that.
+    timeout-minutes: 110
     # url is the effective config's own baseURL, resolved in the first step
     # below - so the run's GitHub UI links straight to what it published
     # instead of naming only the environment.
